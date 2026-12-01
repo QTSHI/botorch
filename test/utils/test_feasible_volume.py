@@ -50,6 +50,60 @@ class TestFeasibleVolumeEstimates(BotorchTestCase):
                 feasible = outcome_constraints[0](samples) <= 0
                 self.assertEqual(p_outcome, feasible)
 
+    def test_outcome_feasibility_probability_multidimensional_batch(self):
+        # Share of locations whose posterior feasibility is at least the
+        # threshold. The same points must give the same value in [0, 1]
+        # for every batch shape, including multidimensional batches.
+        constraint = [lambda y: y[..., 0] - 0.5]
+        batch_shapes = ((6,), (2, 3), (3, 2), (1, 6), (2, 1, 3))
+        cases = (
+            ([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], 0.5),
+            ([0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 1.0),
+            ([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], 0.0),
+        )
+        for dtype in (torch.float, torch.double):
+            for values, expected in cases:
+                outcome = torch.tensor(values, device=self.device, dtype=dtype)
+                for batch_shape in batch_shapes:
+                    with self.subTest(
+                        dtype=dtype, batch_shape=batch_shape, expected=expected
+                    ):
+                        samples = outcome.reshape(*batch_shape, 1, 1)
+                        # Feature dim is 2, so a denominator of ``X.numel()``
+                        # would not match the number of tested locations.
+                        X = torch.zeros(
+                            *batch_shape, 1, 2, device=self.device, dtype=dtype
+                        )
+                        p_outcome = get_outcome_feasibility_probability(
+                            model=MockModel(MockPosterior(samples=samples)),
+                            X=X,
+                            outcome_constraints=constraint,
+                            nsample_outcome=4,
+                            threshold=0.1,
+                            seed=0,
+                        )
+                        self.assertEqual(p_outcome, expected)
+                        self.assertGreaterEqual(p_outcome, 0.0)
+                        self.assertLessEqual(p_outcome, 1.0)
+
+            # Constraint satisfied by every posterior sample, for the batch
+            # shapes where counting only ``X.size(0)`` used to exceed 1.
+            always_feasible = [lambda y: -torch.ones_like(y[..., 0])]
+            for batch_shape in ((6,), (2, 3), (3, 2)):
+                with self.subTest(dtype=dtype, batch_shape=batch_shape, feasible="all"):
+                    samples = torch.zeros(
+                        *batch_shape, 1, 1, device=self.device, dtype=dtype
+                    )
+                    X = torch.zeros(*batch_shape, 1, 1, device=self.device, dtype=dtype)
+                    p_outcome = get_outcome_feasibility_probability(
+                        model=MockModel(MockPosterior(samples=samples)),
+                        X=X,
+                        outcome_constraints=always_feasible,
+                        nsample_outcome=8,
+                        seed=1,
+                    )
+                    self.assertEqual(p_outcome, 1.0)
+
     def test_estimate_feasible_volume(self):
         for dtype in (torch.float, torch.double):
             for samples in (

@@ -69,7 +69,8 @@ def get_outcome_feasibility_probability(
 
     Args:
         model: The model used for sampling the posterior.
-        X: A tensor of dimension ``batch-shape x 1 x d``, where d is feature dimension.
+        X: A tensor of dimension ``batch-shape x 1 x d``, where d is the feature
+            dimension and ``batch-shape`` may be multidimensional.
         outcome_constraints: A list of callables, each mapping a Tensor of dimension
             ``sample_shape x batch-shape x q x m`` to a Tensor of dimension
             ``sample_shape x batch-shape x q``, where negative values imply feasibility.
@@ -108,10 +109,10 @@ def get_outcome_feasibility_probability(
     # summation is done across feasible outcome samples
     p_feas = feasible.sum(0).float() / feasible.size(0)
 
-    # proportion of features leading to the posterior outcome
-    # satisfying the given outcome constraints
-    # with at probability above a given threshold
-    p_outcome = (p_feas >= threshold).sum().item() / X.size(0)
+    # proportion of tested locations whose posterior feasibility
+    # probability is at least the threshold, over the full batch shape
+    above_threshold = p_feas >= threshold
+    p_outcome = above_threshold.sum().item() / above_threshold.numel()
 
     return p_outcome
 
